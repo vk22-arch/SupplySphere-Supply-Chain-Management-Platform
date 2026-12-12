@@ -1,0 +1,197 @@
+generator client { provider = "prisma-client-js" }
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+
+enum Role { ADMIN PROCUREMENT SUPPLIER WAREHOUSE PLANNER QUALITY FINANCE }
+enum POStatus { DRAFT SUBMITTED APPROVED PARTIALLY_RECEIVED RECEIVED CANCELLED }
+enum WorkStatus { PLANNED RELEASED IN_PROGRESS COMPLETED ON_HOLD CANCELLED }
+enum QualityStatus { PENDING PASSED FAILED ON_HOLD }
+enum LedgerType { RECEIPT ISSUE RESERVATION RELEASE ADJUSTMENT PRODUCTION_OUTPUT DISPATCH }
+
+model User {
+  id String @id @default(cuid())
+  name String
+  email String @unique
+  passwordHash String
+  role Role @default(WAREHOUSE)
+  createdAt DateTime @default(now())
+  auditEvents AuditEvent[]
+}
+model Supplier {
+  id String @id @default(cuid())
+  code String @unique
+  name String
+  contactName String?
+  email String?
+  phone String?
+  leadTimeDays Int @default(7)
+  rating Float @default(4)
+  status String @default("ACTIVE")
+  purchaseOrders PurchaseOrder[]
+  createdAt DateTime @default(now())
+}
+model Warehouse {
+  id String @id @default(cuid())
+  code String @unique
+  name String
+  location String
+  bins Bin[]
+}
+model Bin {
+  id String @id @default(cuid())
+  code String
+  warehouseId String
+  warehouse Warehouse @relation(fields:[warehouseId], references:[id])
+  balances StockBalance[]
+  @@unique([warehouseId,code])
+}
+model Item {
+  id String @id @default(cuid())
+  sku String @unique
+  name String
+  unit String @default("pcs")
+  category String @default("RAW_MATERIAL")
+  reorderPoint Float @default(0)
+  balances StockBalance[]
+  bomLines BomLine[]
+  ledger InventoryLedger[]
+}
+model StockBalance {
+  id String @id @default(cuid())
+  itemId String
+  binId String
+  quantity Float @default(0)
+  reserved Float @default(0)
+  item Item @relation(fields:[itemId],references:[id])
+  bin Bin @relation(fields:[binId],references:[id])
+  @@unique([itemId,binId])
+}
+model PurchaseOrder {
+  id String @id @default(cuid())
+  number String @unique
+  supplierId String
+  supplier Supplier @relation(fields:[supplierId],references:[id])
+  status POStatus @default(DRAFT)
+  expectedAt DateTime?
+  total Float @default(0)
+  lines PurchaseOrderLine[]
+  receipts GoodsReceipt[]
+  createdAt DateTime @default(now())
+}
+model PurchaseOrderLine {
+  id String @id @default(cuid())
+  purchaseOrderId String
+  itemId String
+  quantity Float
+  unitPrice Float
+  received Float @default(0)
+  purchaseOrder PurchaseOrder @relation(fields:[purchaseOrderId],references:[id],onDelete:Cascade)
+  item Item @relation(fields:[itemId],references:[id])
+}
+model GoodsReceipt {
+  id String @id @default(cuid())
+  reference String @unique
+  purchaseOrderId String
+  purchaseOrder PurchaseOrder @relation(fields:[purchaseOrderId],references:[id])
+  receivedAt DateTime @default(now())
+  lines GoodsReceiptLine[]
+}
+model GoodsReceiptLine {
+  id String @id @default(cuid())
+  receiptId String
+  itemId String
+  binId String
+  quantity Float
+  receipt GoodsReceipt @relation(fields:[receiptId],references:[id],onDelete:Cascade)
+}
+model InventoryLedger {
+  id String @id @default(cuid())
+  itemId String
+  binId String
+  type LedgerType
+  quantity Float
+  reference String?
+  note String?
+  createdAt DateTime @default(now())
+  item Item @relation(fields:[itemId],references:[id])
+  @@index([itemId,createdAt])
+}
+model Bom {
+  id String @id @default(cuid())
+  code String @unique
+  productName String
+  version Int @default(1)
+  active Boolean @default(true)
+  lines BomLine[]
+  workOrders WorkOrder[]
+}
+model BomLine {
+  id String @id @default(cuid())
+  bomId String
+  itemId String
+  quantity Float
+  bom Bom @relation(fields:[bomId],references:[id],onDelete:Cascade)
+  item Item @relation(fields:[itemId],references:[id])
+}
+model WorkOrder {
+  id String @id @default(cuid())
+  number String @unique
+  bomId String
+  bom Bom @relation(fields:[bomId],references:[id])
+  plannedQuantity Float
+  completedQuantity Float @default(0)
+  status WorkStatus @default(PLANNED)
+  dueAt DateTime?
+  reservations Reservation[]
+  batches ProductionBatch[]
+  createdAt DateTime @default(now())
+}
+model Reservation {
+  id String @id @default(cuid())
+  workOrderId String
+  itemId String
+  binId String
+  quantity Float
+  consumed Float @default(0)
+  workOrder WorkOrder @relation(fields:[workOrderId],references:[id])
+}
+model ProductionBatch {
+  id String @id @default(cuid())
+  code String @unique
+  workOrderId String
+  quantity Float
+  status String @default("IN_PROCESS")
+  workOrder WorkOrder @relation(fields:[workOrderId],references:[id])
+  inspections QualityInspection[]
+}
+model QualityInspection {
+  id String @id @default(cuid())
+  batchId String
+  inspector String
+  result QualityStatus @default(PENDING)
+  notes String?
+  inspectedAt DateTime @default(now())
+  batch ProductionBatch @relation(fields:[batchId],references:[id])
+}
+model Dispatch {
+  id String @id @default(cuid())
+  number String @unique
+  batchId String
+  quantity Float
+  destination String
+  carrier String?
+  status String @default("READY")
+  createdAt DateTime @default(now())
+}
+model AuditEvent {
+  id String @id @default(cuid())
+  userId String?
+  action String
+  entity String
+  entityId String?
+  metadata String?
+  createdAt DateTime @default(now())
+  user User? @relation(fields:[userId],references:[id])
+}

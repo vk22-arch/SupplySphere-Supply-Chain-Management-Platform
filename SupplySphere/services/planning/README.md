@@ -1,0 +1,2 @@
+# Planning service
+FastAPI service for stateless material requirements planning and operational analytics. Run `pip install -r requirements.txt && uvicorn app.main:app --reload`. Docs: `/docs`; tests: `pytest`. It receives snapshots; PostgreSQL remains owned by the Express service.
